@@ -2,7 +2,6 @@ use memmap2::MmapMut;
 use std::{
     ffi::CStr,
     fs::File,
-    num::NonZeroI32,
     os::unix::prelude::{AsFd, AsRawFd},
     slice,
     sync::{
@@ -67,9 +66,9 @@ fn create_memfile() -> File {
 //
 // Returns `None` if the size doesn't fit in an `i32`, since that's the type the size is sent to
 // the compositor as.
-pub(super) fn get_pool_size(width: i32, height: i32) -> Option<NonZeroI32> {
+pub(super) fn get_pool_size(width: i32, height: i32) -> Option<i32> {
     let size = (width as u64 * height as u64 * 4).checked_next_power_of_two()?;
-    NonZeroI32::new(i32::try_from(size).ok()?)
+    i32::try_from(size).ok()
 }
 
 unsafe fn map_file(file: &File) -> MmapMut {
@@ -105,16 +104,18 @@ impl WaylandBuffer {
         shm: &wl_shm::WlShm,
         width: i32,
         height: i32,
-        pool_size: NonZeroI32,
         format: wl_shm::Format,
         qh: &QueueHandle<State>,
     ) -> Result<Self, SoftBufferError> {
+        // Calculate size to use for shm pool
+        let pool_size = get_pool_size(width, height).swbuf_err("Buffer size is too large")?;
+
         // Create an `mmap` shared memory
         let tempfile = create_memfile();
-        let map = grow_and_map(&tempfile, pool_size.get())?;
+        let map = grow_and_map(&tempfile, pool_size)?;
 
         // Create wayland shm pool and buffer
-        let pool = shm.create_pool(tempfile.as_fd(), pool_size.get(), qh, ());
+        let pool = shm.create_pool(tempfile.as_fd(), pool_size, qh, ());
         let released = Arc::new(AtomicBool::new(true));
         let buffer = pool.create_buffer(
             0,
@@ -131,7 +132,7 @@ impl WaylandBuffer {
             map,
             tempfile,
             pool,
-            pool_size: pool_size.get(),
+            pool_size,
             buffer,
             width,
             height,
@@ -149,23 +150,23 @@ impl WaylandBuffer {
         &mut self,
         width: i32,
         height: i32,
-        pool_size: NonZeroI32,
         format: wl_shm::Format,
     ) -> Result<(), SoftBufferError> {
         // If info is the same, there's nothing to do
         if self.width != width || self.height != height || self.format != format {
-            // Prepare the bigger pool first. Nothing after this can fail, so the buffer stays
-            // usable if growing the pool does fail.
-            let new_pool = if pool_size.get() > self.pool_size {
-                Some(grow_and_map(&self.tempfile, pool_size.get())?)
+            // Grow pool, if needed. This is done before anything else is modified, so the buffer
+            // stays usable if it fails.
+            let size = get_pool_size(width, height).swbuf_err("Buffer size is too large")?;
+            let new_pool = if size > self.pool_size {
+                Some(grow_and_map(&self.tempfile, size)?)
             } else {
                 None
             };
 
             // Swap the old pool for the new one
             if let Some(map) = new_pool {
-                self.pool.resize(pool_size.get());
-                self.pool_size = pool_size.get();
+                self.pool.resize(size);
+                self.pool_size = size;
                 self.map = map;
             }
 
@@ -260,8 +261,8 @@ mod tests {
     /// fit in an `i32` are rejected.
     #[test]
     fn pool_size() {
-        assert_eq!(get_pool_size(300, 300), NonZeroI32::new(1 << 19));
-        assert_eq!(get_pool_size(512, 512), NonZeroI32::new(1 << 20));
+        assert_eq!(get_pool_size(300, 300), Some(1 << 19));
+        assert_eq!(get_pool_size(512, 512), Some(1 << 20));
         // Just over 2^28 pixels, so the size rounds up to 2^31. This used to wrap around to a
         // negative size, which made `set_len` fail.
         assert_eq!(get_pool_size(16_385, 16_384), None);

@@ -172,9 +172,6 @@ impl<D: HasDisplayHandle + ?Sized, W: HasWindowHandle> SurfaceInterface<D, W>
         let (width, height) = self
             .size
             .expect("Must set size of surface before calling `next_buffer()`");
-        // Checked in `configure`.
-        let pool_size =
-            get_pool_size(width.get(), height.get()).expect("Pool size was checked in `configure`");
 
         if let Some((_front, back)) = &mut self.buffers {
             // Block if back buffer not released yet
@@ -195,7 +192,7 @@ impl<D: HasDisplayHandle + ?Sized, W: HasWindowHandle> SurfaceInterface<D, W>
             }
 
             // Resize if buffer isn't large enough.
-            back.configure(width.get(), height.get(), pool_size, format)?;
+            back.configure(width.get(), height.get(), format)?;
         } else {
             // Allocate front and back buffer
             self.buffers = Some((
@@ -203,7 +200,6 @@ impl<D: HasDisplayHandle + ?Sized, W: HasWindowHandle> SurfaceInterface<D, W>
                     &self.display.shm,
                     width.get(),
                     height.get(),
-                    pool_size,
                     format,
                     &self.display.qh,
                 )?,
@@ -211,7 +207,6 @@ impl<D: HasDisplayHandle + ?Sized, W: HasWindowHandle> SurfaceInterface<D, W>
                     &self.display.shm,
                     width.get(),
                     height.get(),
-                    pool_size,
                     format,
                     &self.display.qh,
                 )?,
