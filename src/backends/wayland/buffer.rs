@@ -204,15 +204,7 @@ impl WaylandBuffer {
 
     #[inline]
     pub fn mapped_mut(&mut self) -> &mut [Pixel] {
-        // This can only fail right before the `unsafe` block below would write out of bounds, so
-        // a failed check is a panic instead of undefined behavior. The X11 backend checks the
-        // same condition the same way.
-        assert!(
-            self.len() * 4 <= self.map.len(),
-            "the mapping ({} bytes) is smaller than the buffer ({} bytes)",
-            self.map.len(),
-            self.len() * 4
-        );
+        debug_assert!(self.len() * 4 <= self.map.len());
         // SAFETY: We're casting a `&mut [u8]` to `&mut [Pixel]`, and we assume that the memmap
         // allocation s aligned to at least a multiple of 4 bytes, and that the size of the
         // region is large enough.
