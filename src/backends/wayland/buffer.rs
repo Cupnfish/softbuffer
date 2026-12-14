@@ -204,8 +204,9 @@ impl WaylandBuffer {
 
     #[inline]
     pub fn mapped_mut(&mut self) -> &mut [Pixel] {
-        // Unlike the `unsafe` block below, a failed check here is a panic instead of undefined
-        // behavior.
+        // This can only fail right before the `unsafe` block below would write out of bounds, so
+        // a failed check is a panic instead of undefined behavior. The X11 backend checks the
+        // same condition the same way.
         assert!(
             self.len() * 4 <= self.map.len(),
             "the mapping ({} bytes) is smaller than the buffer ({} bytes)",
